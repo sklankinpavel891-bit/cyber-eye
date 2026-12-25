@@ -1,0 +1,103 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Глаз</title><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="claude:search" content="A full-screen eye made of code characters that follows your cursor or finger. It blinks, glitches and flinches when you click. A creepy ASCII eye tracker.">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#050203;touch-action:none;user-select:none;-webkit-user-select:none}body{display:flex;align-items:center;justify-content:center;background:#181818;cursor:crosshair;font:13px Consolas,Menlo,monospace;color:#ccc}
+#bg{position:fixed;inset:0;width:100%;height:100%}
+#t{position:relative;display:flex;flex-direction:column;width:min(56vw,760px);height:56vh;background:#0c0c0c;border:1px solid #3c3c3c;border-radius:8px;overflow:hidden;box-shadow:0 20px 60px #000c}
+@media (orientation:portrait){#t{width:80vw;height:46vh}}
+#h{display:flex;justify-content:space-between;padding:8px 12px;background:#323233}.l{padding:6px 12px;white-space:nowrap;overflow:hidden}canvas{display:block;flex:1;width:100%;height:0;min-height:0}</style></head><body><canvas id="bg"></canvas><div id="t"><div id="h"><span>Терминал — eye.py</span><span>—  ▢  ✕</span></div><div class="l">PS C:\eye&gt; python eye.py</div><canvas id="c"></canvas><div class="l" id="o" style="color:#3dff7e">&gt; watching you…</div></div><script>
+const cv=document.getElementById('c'),gl=cv.getContext('webgl',{antialias:false,preserveDrawingBuffer:false});
+const FS=`precision highp float;
+uniform vec2 R,G,C;uniform float T,O,P,Q;uniform sampler2D A;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+float fb(vec2 p){return .55*n(p)+.3*n(p*2.1)+.15*n(p*4.3);}
+vec3 eye(vec2 p){
+ float x=p.x/1.05,k=max(0.,1.-x*x),tl=-.07*p.x;
+ float up=.53*pow(k,.75)*O+tl-.04*(1.-O),lo=-.47*pow(k,.9)*O+tl-.04*(1.-O);
+ float in_=min(up-p.y,p.y-lo);if(abs(x)>=1.)in_=-.05-(abs(x)-1.);
+ vec2 c=G*vec2(.36,.13),d=p-c;d.x*=1.+abs(G.x)*.12;
+ float r=length(d),a=atan(d.y,d.x);vec2 u=vec2(cos(a),sin(a));
+ vec3 col=vec3(.97,.87,.73)*(.9+.2*fb(p*6.));
+ vec2 w=p*5.+vec2(fb(p*4.),fb(p*4.+7.))*2.2-G*.5;
+ float v=1.-smoothstep(0.,.055,abs(n(w)-.5)),v2=1.-smoothstep(0.,.04,abs(n(w*2.3+3.)-.5));
+ col=mix(col,vec3(.55,.06,.08),(v*.75+v2*.4)*smoothstep(.5,.95,r));
+ if(r<.6){
+  float s=n(u*9.+vec2(r*1.5,0.)),s2=n(u*23.+5.);
+  float red=smoothstep(.45,.72,s*.75+s2*.35)*smoothstep(.6,.42,r)+.55*smoothstep(.38,.22,r);
+  col=mix(vec3(.96,.8,.62),vec3(.62,.05,.07),clamp(red,0.,1.));
+  col*=.85+.3*n(u*40.+r*9.);
+ }
+ col*=1.-.9*smoothstep(.028,.008,abs(r-.59));
+ float pr=P*(1.+.07*n(u*11.+2.)-.035);
+ col=mix(vec3(.025,.004,.008),col,smoothstep(pr-.012,pr+.012,r));
+ vec2 gl1=p-c-vec2(-.085,.095)+G*.03;
+ col+=vec3(.9,.95,.9)*smoothstep(.075,.0,length(gl1))*1.1+vec3(.5)*smoothstep(.022,.008,length(p-c-vec2(.1,-.11)));
+ col*=smoothstep(0.,.11,in_)*.92+.08;col*=1.-.55*smoothstep(.55,1.05,abs(x));col*=1.-.2*smoothstep(.1,.45,p.y-tl);
+ /* кожа вокруг */
+ float sk=fb(p*3.+vec2(0.,T*.03));
+ vec3 skin=vec3(.09,.012,.02)*(.3+sk);
+ float heap=fb(p*vec2(5.,9.)+11.)+.34*smoothstep(1.2,.2,length(p-vec2(-.95,-.62)))+.26*smoothstep(.8,.1,length(p-vec2(1.25,.3)))-.13;
+ skin=mix(skin,vec3(.82,.55,.58),smoothstep(.62,.72,heap)*step(.35,h(floor(p*60.))));
+ skin+=vec3(.55,.03,.07)*step(.972,h(floor(p*vec2(38.,55.))+floor(T*1.5)*.01))*sk*1.6;
+ skin*=smoothstep(0.,.13,-in_);
+ return mix(skin,col,smoothstep(-.008,.012,in_));
+}
+void main(){
+ vec2 cell=floor(gl_FragCoord.xy),m=(cell+.5)*C;
+ float S=R.y>R.x?R.x/2.15:min(R.x/2.6,R.y/1.45);
+ float t=floor(T*18.),row=floor(cell.y/3.);
+ float cut=step(1.-Q*.55,h(vec2(row,t)))*(h(vec2(row+9.,t))-.5)*.5*Q;
+ float line=step(.9985,h(vec2(cell.y,floor(T*7.))))*.03;
+ vec2 p=(m-R*.5)/S;p.x+=cut+line;if(R.y>R.x)p.y*=.74;
+ float sp=.0012+Q*.06*abs(cut*8.);
+ vec3 col=eye(p);
+ col.r=mix(col.r,eye(p+vec2(sp,0.)).r,.8);col.b=mix(col.b,eye(p-vec2(sp,0.)).b,.8);
+ float lum=dot(col,vec3(.3,.55,.15));
+ float id=floor(clamp(lum*9.+h(cell+floor(T*3.+h(cell)*9.)*step(.93,h(cell)))*7.,0.,15.));
+ gl_FragColor=vec4(col,id/15.);
+}`;
+const FS2=`precision mediump float;
+uniform vec2 R,C,N;uniform sampler2D A,B;
+void main(){vec2 f=gl_FragCoord.xy,cell=floor(f/C);vec4 v=texture2D(B,(cell+.5)/N);float id=floor(v.a*15.+.5);vec2 q=fract(f/C);
+float ch=texture2D(A,vec2((id+q.x)/16.,1.-q.y)).a;vec3 col=pow(v.rgb*(.72+1.05*ch),vec3(.92));col*=.93+.07*sin(f.y*1.7);vec2 g=f/R-.5;col*=1.-dot(g,g)*.7;gl_FragColor=vec4(col,1.);}`;
+const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(o);return o};
+let U={},W,H,d,rot,cw,ch;
+const make=fs=>{const p=gl.createProgram();gl.attachShader(p,sh(35633,'attribute vec2 v;void main(){gl_Position=vec4(v,0,1);}'));gl.attachShader(p,sh(35632,fs));gl.bindAttribLocation(p,0,'v');gl.linkProgram(p);return p};
+const pr=make(FS),p2=make(FS2),V={};for(const k of['R','C','N','A','B'])V[k]=gl.getUniformLocation(p2,k);gl.useProgram(pr);
+gl.bindBuffer(34962,gl.createBuffer());gl.bufferData(34962,new Float32Array([-1,-1,3,-1,-1,3]),35044);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,5126,false,0,0);
+for(const k of'RGCTOPQ')U[k]=gl.getUniformLocation(pr,k);
+// атлас из 16 символов
+const at=document.createElement('canvas');at.width=256;at.height=32;const x=at.getContext('2d');x.font='bold 24px Consolas,Menlo,monospace';x.textAlign='center';x.textBaseline='middle';x.fillStyle='#fff';
+[...".:-;=+1r2E%&#MW@"].slice(0,16).forEach((c,i)=>x.fillText(c,i*16+8,17));
+gl.bindTexture(3553,gl.createTexture());gl.texImage2D(3553,0,6408,6408,5121,at);for(const[k,v]of[[10242,33071],[10243,33071],[10241,9729],[10240,9729]])gl.texParameteri(3553,k,v);
+const buf=gl.createTexture(),fb=gl.createFramebuffer();gl.activeTexture(33985);gl.bindTexture(3553,buf);for(const[k,v]of[[10242,33071],[10243,33071],[10241,9728],[10240,9728]])gl.texParameteri(3553,k,v);gl.activeTexture(33984);
+let cols,rows,fps=0,show=false;const tag=document.createElement('div');tag.style.cssText='position:fixed;left:8px;top:8px;color:#3dff7e;font:14px monospace;display:none';document.body.append(tag);
+function resize(){d=Math.min(devicePixelRatio||1,2);rot=false;const b=cv.getBoundingClientRect();W=b.width;H=b.height;cv.width=Math.round(W*d);cv.height=Math.round(H*d);
+ch=Math.round(Math.max(6,H/(H>W?110:100))*d);cw=Math.max(4,Math.round(ch*.68));cols=Math.ceil(cv.width/cw);rows=Math.ceil(cv.height/ch);
+gl.activeTexture(33985);gl.texImage2D(3553,0,6408,cols,rows,0,6408,5121,null);gl.bindFramebuffer(36160,fb);gl.framebufferTexture2D(36160,36064,3553,buf,0);gl.activeTexture(33984);
+gl.useProgram(pr);gl.uniform2f(U.R,cv.width,cv.height);gl.uniform2f(U.C,cw,ch);gl.useProgram(p2);gl.uniform2f(V.R,cv.width,cv.height);gl.uniform2f(V.C,cw,ch);gl.uniform2f(V.N,cols,rows);gl.uniform1i(V.A,0);gl.uniform1i(V.B,1)}
+addEventListener('resize',resize);resize();
+let tx=0,ty=0,gx=0,gy=0,vx=0,vy=0,seen=-9,T=0,last=0,q=1,blink=-1,nextBlink=3,pup=.23,scare=0,nextLook=0,AC;
+function aim(e){const b=cv.getBoundingClientRect();tx=(e.clientX-b.left-W/2)/(W*.4);ty=-(e.clientY-b.top-H/2)/(H*.4);const l=Math.hypot(tx,ty);if(l>1){tx/=l;ty/=l}seen=T}
+function buzz(){AC=AC||new(window.AudioContext||window.webkitAudioContext);AC.resume();const o=AC.createOscillator(),a=AC.createGain(),t=AC.currentTime;o.type='sawtooth';o.frequency.setValueAtTime(90,t);o.frequency.exponentialRampToValueAtTime(30,t+.35);a.gain.setValueAtTime(.12,t);a.gain.exponentialRampToValueAtTime(.001,t+.35);o.connect(a);a.connect(AC.destination);o.start();o.stop(t+.35)}
+addEventListener('pointermove',aim);
+addEventListener('pointerdown',e=>{aim(e);q=1;scare=1;const o=document.getElementById('o');o.textContent='> не трогай меня';o.style.color='#ff5c6c';clearTimeout(o.t);o.t=setTimeout(()=>{o.textContent='> watching you…';o.style.color='#3dff7e'},1500);try{buzz()}catch{}});
+const full=()=>{const r=document.documentElement.requestFullscreen?.();r?.catch(()=>{})};
+addEventListener('dblclick',full);addEventListener('keydown',e=>{if(e.key=='p'){show=!show;tag.style.display=show?'block':'none'}});addEventListener('keydown',e=>{if(e.key=='f'||e.key=='а')full()});
+function frame(ms){requestAnimationFrame(frame);const dt=Math.min(.05,(ms-last)/1000||0);last=ms;T+=dt;
+if(T-seen>4&&T>nextLook){const calm=Math.random()<.35;tx=calm?0:Math.random()*1.6-.8;ty=calm?0:Math.random()*1.2-.6;nextLook=T+.6+Math.random()*2}
+// пружина с лёгким перелётом
+for(let i=0;i<3;i++){const s=dt/3;vx+=((tx-gx)*190-vx*15)*s;vy+=((ty-gy)*190-vy*15)*s;gx+=vx*s;gy+=vy*s}
+if(T>nextBlink){blink=T;nextBlink=T+2.5+Math.random()*5;if(Math.random()<.2)nextBlink=T+.35}
+const b=(T-blink)/.22,open=b>=0&&b<1?Math.abs(1-2*b):1;
+scare=Math.max(0,scare-dt*1.3);const speed=Math.hypot(vx,vy);
+pup+=((scare>0?.14:.235+.04*Math.sin(T*.9)-Math.min(.05,speed*.012))-pup)*Math.min(1,dt*10);
+if(Math.random()<dt*.22)q=.35+Math.random()*.5;q=Math.max(0,q-dt*1.8);
+fps+=((dt?1/dt:0)-fps)*.05;if(show)tag.textContent=Math.round(fps)+' fps';
+gl.useProgram(pr);gl.bindFramebuffer(36160,fb);gl.viewport(0,0,cols,rows);gl.uniform1f(U.T,T%600);gl.uniform2f(U.G,gx,gy);gl.uniform1f(U.O,Math.min(open,1)*(1+scare*.12));gl.uniform1f(U.P,pup);gl.uniform1f(U.Q,Math.max(q,speed>7?.3:0));gl.drawArrays(4,0,3);gl.bindFramebuffer(36160,null);gl.viewport(0,0,cv.width,cv.height);gl.useProgram(p2);gl.drawArrays(4,0,3)}
+requestAnimationFrame(frame);
+// мерцающий фон из кода: обновляется по несколько строк, чтобы не отнимать кадры у глаза
+{const b=document.getElementById('bg'),c=b.getContext('2d'),W1=['def watch(target):','0x7F3A','import eye','while True:','self.pupil','return None','01101001','if seen:','sys.trace()','lambda x: x','ACCESS','{ }','>>>','kill -9','blink()','memcpy'];
+const line=y=>{let s='';while(s.length<b.width/6)s+=W1[Math.random()*W1.length|0]+'  ';c.clearRect(0,y,b.width,16);const r=Math.random();c.fillStyle=r<.06?'#ff3048cc':r<.16?'#3dff7eaa':`rgba(150,140,160,${.12+Math.random()*.3})`;c.fillText(s,-Math.random()*60,y+12)};
+const fill=()=>{b.width=innerWidth;b.height=innerHeight;c.font='12px Consolas,Menlo,monospace';for(let y=0;y<b.height;y+=16)line(y)};
+addEventListener('resize',fill);fill();setInterval(()=>{for(let i=0;i<5;i++)line((Math.random()*b.height/16|0)*16)},90)}
+</script></body></html>
