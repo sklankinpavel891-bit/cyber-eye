@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<title>spider.py</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#000;touch-action:none;user-select:none}canvas{display:block;width:100vw;height:100vh}</style>
+</head><body><canvas id="c"></canvas>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const gl=document.createElement('canvas'),gx=gl.getContext('2d');
+const CW=11,CH=17,CHARS='01#/\\|o=810#';
+let K,H,COLS,ROWS,I,D,atlas={};
+const COL={w:'#cdd6da',r:'#ff2346',g:'#4fe08a'};
+var web,cracks=[],kids=[],lunge=-9,cracked=true,lastTap={t:0,x:0,y:0};
+const buzz=v=>{try{navigator.vibrate&&navigator.vibrate(v)}catch(e){}};
+function buildWeb(){
+  web=document.createElement('canvas');web.width=cv.width;web.height=cv.height;
+  const x=web.getContext('2d'),W=cv.width;x.strokeStyle='rgba(190,205,215,.16)';x.lineWidth=Math.max(1,K);
+  for(const [cx,cy,a0,R] of[[0,0,0,.6],[W,0,Math.PI/2,.4],[W,cv.height,Math.PI,.55]]){
+    const pt=(i,r)=>[cx+Math.cos(a0+i*Math.PI/12)*r,cy+Math.sin(a0+i*Math.PI/12)*r];
+    for(let i=0;i<7;i++){x.beginPath();x.moveTo(cx,cy);x.lineTo(...pt(i,R*W*1.1));x.stroke()}
+    for(let r=R*W*.14;r<R*W;r*=1.27){x.beginPath();x.moveTo(...pt(0,r));
+      for(let i=1;i<7;i++)x.quadraticCurveTo(...pt(i-.5,r*.86),...pt(i,r));x.stroke()}
+  }
+}
+function crack(cx,cy){
+  const lines=[];
+  for(let i=0;i<13;i++){let a=i/13*6.283+Math.random()*.3,r=30,l=[[cx,cy]];
+    while(r<250+Math.random()*450){a+=(Math.random()-.5)*.35;r+=50+Math.random()*80;l.push([cx+Math.cos(a)*r,cy+Math.sin(a)*r])}
+    lines.push(l)}
+  for(const R of[1,3])lines.push(lines.slice(0,13).map(l=>l[Math.min(R,l.length-1)]).concat([lines[0][Math.min(R,lines[0].length-1)]]));
+  cracks.push({t:T,lines});buzz([60,40,120]);
+}
+function drawCracks(){
+  cracks=cracks.filter(c=>T-c.t<7);
+  for(const c of cracks){
+    ctx.strokeStyle=`rgba(220,235,245,${.55*clamp((7-(T-c.t))/3,0,1)})`;ctx.lineWidth=2*K;
+    for(const l of c.lines){ctx.beginPath();l.forEach(([x,y],i)=>i?ctx.lineTo(x*K,y*K):ctx.moveTo(x*K,y*K));ctx.stroke()}
+  }
+}
+function brood(dt){
+  ctx.strokeStyle='rgba(175,188,196,.8)';ctx.lineWidth=2.2*K;
+  for(const b of kids){
+    let tx=pos[0]+Math.cos(b.o+T*.5)*b.d,ty=pos[1]+Math.sin(b.o*2+T*.4)*b.d,v=b.v;
+    if(held&&Math.hypot(b.x-held.x,b.y-held.y)<230){tx=2*b.x-held.x;ty=2*b.y-held.y;v*=2.5}
+    const want=Math.atan2(ty-b.y,tx-b.x)+Math.sin(T*7+b.o*9)*.9;
+    b.a+=Math.atan2(Math.sin(want-b.a),Math.cos(want-b.a))*Math.min(1,dt*6);
+    if(Math.sin(T*1.7+b.o*5)>-.5){b.x+=Math.cos(b.a)*v*dt;b.y+=Math.sin(b.a)*v*dt}
+    ctx.beginPath();
+    for(const side of[1,-1])for(let i=0;i<4;i++){
+      const an=b.a+side*(.6+i*.6)+Math.sin(T*22+i*2+side+b.o)*.22;
+      ctx.moveTo(b.x*K,b.y*K);
+      ctx.lineTo((b.x+Math.cos(an)*14)*K,(b.y+Math.sin(an)*14)*K);
+      ctx.lineTo((b.x+Math.cos(an+side*.5)*27)*K,(b.y+Math.sin(an+side*.5)*27)*K);
+    }
+    ctx.stroke();ctx.fillStyle='#ff2346';ctx.fillRect((b.x-4)*K,(b.y-4)*K,8*K,8*K);
+  }
+}
+function eyes(body){
+  const beat=Math.pow(Math.max(0,Math.sin(T*(state==='rage'?12:4.5))),6),blink=T%5.3<.12?.15:1;
+  light(body[0],body[1],(190+70*beat)*S,.2+.2*beat);
+  for(const [f,sd,r] of[[82,18,17],[100,43,10],[60,42,9],[116,13,8]])for(const m of[1,-1]){
+    const e=add(body,add(rot(head,f*S),rot(head+1.5708,m*sd*S)));
+    light(e[0],e[1],r*2.4*S,.9*blink);
+    ctx.fillStyle=`rgba(255,215,215,${blink})`;ctx.beginPath();ctx.arc(e[0]*K,e[1]*K,r*.28*S*K,0,7);ctx.fill();
+  }
+}
+function resize(){
+  const w=innerWidth||360,h=innerHeight||800;
+  cv.width=Math.min(1080,Math.round(w*(devicePixelRatio||1)));
+  cv.height=Math.round(cv.width*h/w);
+  K=cv.width/1080;H=1080*h/w;
+  COLS=Math.ceil(1080/CW);ROWS=Math.ceil(H/CH);
+  I=new Float32Array(COLS*ROWS);D=new Float32Array(COLS*ROWS);
+  gl.width=Math.ceil(cv.width/6);gl.height=Math.ceil(cv.height/6);
+  for(const k in COL){
+    const a=atlas[k]=document.createElement('canvas'),x=a.getContext('2d');
+    a.width=Math.ceil(CW*K)*CHARS.length;a.height=Math.ceil(CH*K);
+    x.fillStyle=COL[k];x.font=`bold ${16*K}px monospace`;x.textAlign='center';x.textBaseline='middle';
+    [...CHARS].forEach((c,i)=>x.fillText(c,(i+.5)*Math.ceil(CW*K),a.height/2));
+  }
+  buildWeb();
+}
+addEventListener('resize',resize);resize();
+
+const rot=(a,r)=>[Math.sin(a)*r,-Math.cos(a)*r];
+const add=(p,q)=>[p[0]+q[0],p[1]+q[1]];
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const LEGS=[];
+for(const side of[1,-1])[[22,660,-32],[58,590,26],[108,570,-26],[150,660,30]].forEach(([a,r,b],i)=>
+  LEGS.push({side,a:side*a*Math.PI/180,r,b:b*Math.PI/180,g:(i+(side<0?1:0))%2,f:null,k:1,lift:0}));
+let pos,head,S,target,vel,T,idle;
+let state,since,pokes,lastPoke,logs,held=null,flinch=0;
+const say=(c,s,delay=0)=>{logs.push({t:T+delay,c,s});if(logs.length>6)logs.shift()};
+const go=s=>{state=s;since=T};
+function reset(){
+  pos=[540,H*.38];head=Math.PI;S=.3;target=pos.slice();vel=[0,0];T=0;idle=0;
+  logs=[];kids=[];cracks=[];lunge=-9;pokes=0;lastPoke=0;go('cage');say('#d8d8d8','PS D:\\spider> python spider.py',.4);
+  LEGS.forEach(l=>{l.f=add(pos,rot(head+l.a,l.r*S));l.k=1;l.lift=0});
+}
+reset();
+
+function move(dt,speed){
+  const dx=target[0]-pos[0],dy=target[1]-pos[1],d=Math.hypot(dx,dy);
+  const v=d>6?Math.min(speed,d*3):0;
+  vel=v?[dx/d*v,dy/d*v]:[0,0];
+  pos=add(pos,[vel[0]*dt,vel[1]*dt]);
+  if(d>30){
+    let da=Math.atan2(dx,-dy)-head;da=Math.atan2(Math.sin(da),Math.cos(da));
+    head+=clamp(da,-3.2*dt,3.2*dt);
+  }
+  for(const l of LEGS){
+    const rest=add(pos,rot(head+l.a,l.r*S));
+    if(l.k>=1){
+      const far=Math.hypot(rest[0]-l.f[0],rest[1]-l.f[1]);
+      const busy=LEGS.some(o=>o.g!==l.g&&o.k<1);
+      if(far>95*S&&(!busy||far>230*S)){l.from=l.f;l.to=add(rest,[vel[0]*.13,vel[1]*.13]);l.k=0}
+    }
+    if(l.k<1){
+      l.k=Math.min(1,l.k+dt/.11);
+      const e=l.k*l.k*(3-2*l.k);
+      l.f=[l.from[0]+(l.to[0]-l.from[0])*e,l.from[1]+(l.to[1]-l.from[1])*e];
+      l.lift=Math.sin(Math.PI*l.k);
+    }else l.lift=0;
+  }
+}
+
+function capsule(a,b,r0,r1){
+  const m=Math.max(r0,r1,7),dx=b[0]-a[0],dy=b[1]-a[1],L=dx*dx+dy*dy||1;
+  const x1=Math.max(0,(Math.min(a[0],b[0])-m)/CW|0),x2=Math.min(COLS-1,(Math.max(a[0],b[0])+m)/CW|0);
+  const y1=Math.max(0,(Math.min(a[1],b[1])-m)/CH|0),y2=Math.min(ROWS-1,(Math.max(a[1],b[1])+m)/CH|0);
+  for(let y=y1;y<=y2;y++)for(let x=x1;x<=x2;x++){
+    const px=x*CW+CW/2,py=y*CH+CH/2,u=clamp(((px-a[0])*dx+(py-a[1])*dy)/L,0,1);
+    const q=Math.hypot(px-a[0]-u*dx,py-a[1]-u*dy)/Math.max(r0+(r1-r0)*u,7),i=y*COLS+x;
+    if(q<D[i])D[i]=q;
+  }
+}
+const seg=(a,b,r0,r1)=>capsule(a,b,r0*S*1.15,r1*S*1.15);
+function spider(glitch){
+  D.fill(9);
+  const body=add(pos,[Math.sin(T*2.6)*7*S,Math.sin(T*3.9)*10*S]);
+  const P=(f,s)=>add(body,add(rot(head,f*S),rot(head+Math.PI/2,s*S)));
+  for(const l of LEGS){
+    const hip=add(body,rot(head+l.a,60*S));
+    const foot=add(body,[(l.f[0]-body[0])*(1-.1*l.lift),(l.f[1]-body[1])*(1-.1*l.lift)]);
+    const dx=foot[0]-hip[0],dy=foot[1]-hip[1];
+    const ang=Math.atan2(dx,-dy),len=Math.hypot(dx,dy);
+    const knee=add(hip,rot(ang+l.b*l.side+l.side*.08*Math.sin(T*3+l.r),len*.55));
+    const mid=add([(hip[0]+knee[0])/2,(hip[1]+knee[1])/2],rot(ang-l.side*1.57,28*S));
+    const ankle=add([knee[0]+(foot[0]-knee[0])*.55,knee[1]+(foot[1]-knee[1])*.55],rot(ang+l.side*1.57,40*S));
+    const p=[hip,mid,knee,ankle,foot],th=[27,23,18,11,2];
+    for(let n=0;n<4;n++){
+      seg(p[n],p[n+1],th[n],th[n+1]);
+      const u=p[n],v=p[n+1],an=Math.atan2(v[0]-u[0],u[1]-v[1]);
+      for(const k of[.3,.7]){const q=[u[0]+(v[0]-u[0])*k,u[1]+(v[1]-u[1])*k],m=(k<.5?1:-1)*l.side;
+        seg(q,add(q,rot(an+m*(.9+.15*Math.sin(T*9+n+l.r)),(58-n*8)*S)),5,1)}
+    }
+    [[mid,knee,1.1],[knee,ankle,-1.1],[ankle,foot,1.1],[knee,ankle,2.2]].forEach(([q,to,s],n)=>{
+      const base=Math.atan2(to[0]-q[0],q[1]-to[1]),an=base+s*l.side+.12*Math.sin(T*2+n+l.r);
+      const e=add(q,rot(an,(n<2?70:48)*S)),e2=add(e,rot(an-Math.sign(s)*l.side*.8,34*S));
+      seg(q,e,8,6);seg(e,e2,6,4);
+    });
+  }
+  seg(P(55,0),P(-15,0),55,68);seg(P(-70,0),P(-175,0),55,78);seg(P(-175,0),P(-230,0),78,30);
+  const bite=.5+.5*Math.sin(T*(state==='rage'?16:2.3));
+  for(const s of[1,-1]){
+    seg(P(90,s*60),P(175,s*105),13,9);seg(P(175,s*105),P(235,s*(70+20*bite)),9,3);
+    seg(P(95,s*24),P(165,s*44),27,19);seg(P(165,s*44),P(225,s*(40+20*bite)),16,7);seg(P(225,s*(40+20*bite)),P(245,s*(2+22*bite)),7,1);
+  }
+
+  const aw=Math.ceil(CW*K),ah=atlas.w.height;
+  for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){
+    const i=y*COLS+x;if(D[i]>1)continue;
+    const seed=(x*7349+y*9151+x*y*31)%10007;
+    const ch=(seed+Math.floor(T*(1.5+seed%4)+seed%13/13)*7)%CHARS.length;
+    const px=x*CW+CW/2,py=y*CH+CH/2,dist=Math.hypot(px-body[0],py-body[1]);
+    const angry=state==='rage'&&(seed+(T*8|0))%3===0;
+    const f=(px-body[0])*Math.sin(head)-(py-body[1])*Math.cos(head),side=(px-body[0])*Math.cos(head)+(py-body[1])*Math.sin(head);
+    const mark=f<-90*S&&f>-220*S&&Math.abs(side)<Math.abs(f+155*S)*.6+7*S;
+    const red=mark||angry||dist<30*S||(dist<125*S&&seed%9===0);
+    let ox=0,c=red?'r':'w';
+    if(glitch){c=seed%3?'g':'w';ox=Math.sin(y*1.7+T*14)*22*glitch+(seed%11===0?(seed%7-3)*18*glitch:0)}
+    ctx.globalAlpha=clamp((.98-.3*D[i]*D[i])*(.86+.14*Math.sin(T*(2+seed%3)+seed)),0,1);
+    ctx.drawImage(atlas[c],ch*aw,0,aw,ah,(x*CW+ox)*K,y*CH*K,aw,ah);
+  }
+  ctx.globalAlpha=1;
+  return body;
+}
+function light(x,y,r,a){
+  const g=ctx.createRadialGradient(x*K,y*K,0,x*K,y*K,r*K);
+  g.addColorStop(0,`rgba(255,20,55,${a})`);g.addColorStop(1,'rgba(255,20,55,0)');
+  ctx.fillStyle=g;ctx.fillRect((x-r)*K,(y-r)*K,2*r*K,2*r*K);
+}
+
+const CODE=['import numpy as np','','class Spider:','    def __init__(self, window):','        self.legs = 8','        self.window = window','','    def move(self, x, y, dt):','        goal = self.rest(i) + velocity','        if far > 40 * self.size:','            self.steps[i] = [foot, 0.0]','        lift = np.sin(np.pi * k)','','    def search_exit(self):','        for side in WALLS:','            if side.open:','                return side','        return None','','spider = Spider(window)','while True:','    spider.search_exit()'];
+const win=()=>({x:70,y:H*.19,w:940,h:H*.4});
+function text(s,x,y,c,size){ctx.fillStyle=c;ctx.font=`${size*K}px monospace`;ctx.fillText(s,x*K,y*K)}
+function scene(a){
+  ctx.globalAlpha=a;ctx.textBaseline='top';
+  ctx.fillStyle='#1e1f22';ctx.fillRect(0,0,cv.width,cv.height);
+  CODE.forEach((s,i)=>{text(String(i+40),20,H*.05+i*H*.027,'#5a5d63',24);text(s,90,H*.05+i*H*.027,i%5===2?'#c586c0':'#8fb8d8',24)});
+  const w=win();ctx.fillStyle='#000';ctx.fillRect(w.x*K,w.y*K,w.w*K,w.h*K);
+  ctx.fillStyle='#181818';ctx.fillRect(0,H*.66*K,cv.width,cv.height);
+  logs.forEach((l,i)=>{if(T>=l.t)text(l.s.slice(0,Math.floor((T-l.t)*45)),40,H*.685+i*48,l.c,30)});
+  ctx.globalAlpha=1;
+}
+
+let ripple=null,last=0,next=0,wander=4;
+function frame(ms){
+  requestAnimationFrame(frame);
+  if(ms-last<31)return;
+  const dt=Math.min((ms-last)/1000,.05);last=ms;T+=dt;
+  const w=win(),t=T-since,holding=held&&T-held.t>.25;
+  let speed=520,glitch=0;
+  const inWin=(x,y)=>[clamp(x,w.x+w.w*.18,w.x+w.w*.82),clamp(y,w.y+w.h*.25,w.y+w.h*.75)];
+  const chase=()=>{
+    const d=Math.hypot(held.x-pos[0],held.y-pos[1]);
+    return d<260*S+60?add([held.x,held.y],rot(T*3.6,330*S+40)):[held.x,held.y];
+  };
+  if(state==='cage'){
+    S=.3;speed=330;
+    if(holding){target=inWin(...chase());speed=620}
+    else if(T>next){target=inWin(w.x+Math.random()*w.w,w.y+Math.random()*w.h);next=T+1+Math.random()*1.6}
+  }else if(state==='rage'){
+    S=.3+.05*Math.sin(T*20);speed=900;glitch=Math.min(1,t/2)*.8;
+    if(T>next){target=inWin(w.x+Math.random()*w.w,w.y+Math.random()*w.h);next=T+.22}
+    if(t>2.2){go('escape');cracked=false;say('#e8a04a','WARNING: spider.py is outside its window',.4);say('#f0605a','CRITICAL: spider.py has left the screen',2)}
+  }else if(state==='escape'){
+    const k=clamp(t/2,0,1),b=clamp((t-2.2)/1.8,0,1);
+    S=.3+.55*k-.25*b;speed=650;
+    target=t<2.2?[540,H*.74]:[540,H*.55];
+    if(t>1&&!cracked){cracked=true;crack(540,w.y+w.h)}
+    if(t>4.5){go('free');idle=0;
+      kids=Array.from({length:22},(_,i)=>({x:pos[0],y:pos[1],a:i,o:i*1.7,d:220+Math.random()*350,v:120+Math.random()*190}))}
+  }else{
+    S=.6;idle+=dt;
+    if(holding){target=chase();speed=760;idle=0;wander=3}
+    else if(idle>wander){target=[150+Math.random()*780,H*(.25+Math.random()*.55)];idle=0;wander=1.8+Math.random()*3}
+    else if(idle<.6)speed=1100;
+  }
+  flinch=Math.max(0,flinch-dt*4);
+  move(dt,speed);
+  ctx.fillStyle='#000';ctx.fillRect(0,0,cv.width,cv.height);
+  const fade=state==='free'?0:state==='escape'?clamp((4.5-t)/2,0,1):1;
+  if(fade>0)scene(fade);
+  ctx.globalAlpha=1-fade;ctx.drawImage(web,0,0);ctx.globalAlpha=1;
+  if(state==='free')brood(dt);
+  ctx.save();
+  if(state==='cage'||state==='rage'){ctx.beginPath();ctx.rect(w.x*K,w.y*K,w.w*K,w.h*K);ctx.clip()}
+  if(flinch||state==='rage'){const a=(state==='rage'?9:14*flinch)*K;ctx.translate(Math.sin(T*71)*a,Math.cos(T*53)*a)}
+  const lk=(T-lunge)/1.3;
+  if(lk>0&&lk<1){
+    const z=1+1.7*Math.pow(Math.sin(Math.PI*lk),3),m=Math.sin(Math.PI*lk);
+    ctx.translate((pos[0]+(540-pos[0])*m)*K,(pos[1]+(H/2-pos[1])*m)*K);ctx.scale(z,z);ctx.translate(-pos[0]*K,-pos[1]*K);
+    if(lk>.5&&!cracked){cracked=true;crack(540,H/2)}
+  }
+  const body=spider(glitch);
+  gx.clearRect(0,0,gl.width,gl.height);
+  ctx.globalCompositeOperation='lighter';
+  eyes(body);
+  gx.drawImage(cv,0,0,gl.width,gl.height);
+  ctx.globalAlpha=fade>0?.15:.45;ctx.drawImage(gl,0,0,cv.width,cv.height);
+  ctx.restore();
+  drawCracks();
+  if(ripple&&T-ripple.t<.6){
+    const k=(T-ripple.t)/.6;
+    ctx.strokeStyle=`rgba(255,35,70,${.7*(1-k)})`;ctx.lineWidth=3*K;
+    ctx.beginPath();ctx.arc(ripple.x*K,ripple.y*K,(12+70*k)*K,0,7);ctx.stroke();
+  }
+}
+const xy=e=>({x:e.clientX/innerWidth*1080,y:e.clientY/innerHeight*H});
+addEventListener('pointerdown',e=>{
+  const p=xy(e);held={...p,t:T,id:e.pointerId};
+  ripple={...p,t:T};
+  if(state==='cage'){
+    if(Math.hypot(p.x-pos[0],p.y-pos[1])>260)return;
+    pokes=T-lastPoke<4?pokes+1:1;lastPoke=T;flinch=1;buzz(30+pokes*25);
+    say('#9aa0a6','>>> poke '+pokes+'/5');
+    if(pokes>=5){go('rage');next=0;say('#f0605a','RuntimeError: spider.py is furious')}
+  }else if(state==='free'){
+    target=[p.x,p.y];idle=0;wander=8;
+    if(T-lastTap.t<.35&&Math.hypot(p.x-lastTap.x,p.y-lastTap.y)<150&&T-lunge>2){lunge=T;cracked=false;buzz(200)}
+    lastTap={...p,t:T};
+  }
+});
+addEventListener('pointermove',e=>{if(held&&held.id===e.pointerId)Object.assign(held,xy(e))});
+for(const n of['pointerup','pointercancel','blur'])addEventListener(n,()=>held=null);
+addEventListener('contextmenu',e=>e.preventDefault());
+document.addEventListener('visibilitychange',()=>held=null);
+requestAnimationFrame(frame);
+</script></body></html>
